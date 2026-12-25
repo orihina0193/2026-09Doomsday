@@ -34,7 +34,8 @@ input,select{width:100%;padding:10px;border-radius:8px;border:1px solid #475569;
 .pw{font-size:22px;font-weight:bold;color:#fbbf24;margin:6px 0}.pw small,.sub small{font-size:12px;color:#94a3b8;font-weight:normal;margin-right:6px}
 .sub{border-top:1px solid #334155;margin-top:8px;padding-top:8px}
 .copy{display:block;width:100%;text-align:left;margin-top:6px;background:#0f172a;border:1px solid #475569}
-.card.can{cursor:pointer}.date{text-align:right;color:#94a3b8;font-size:12px;margin-top:8px}
+.card.can{cursor:pointer}.miss{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}.miss button{border:1px dashed #64748b;background:none;color:#cbd5e1}
+.date{text-align:right;color:#94a3b8;font-size:12px;margin-top:8px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#059669;padding:8px 14px;border-radius:20px;display:none;max-width:90vw}
 </style>
 </head>
@@ -52,6 +53,7 @@ input,select{width:100%;padding:10px;border-radius:8px;border:1px solid #475569;
 <label class="drop" for="file">📷 勢力ランキングのスクショを選ぶ<br><small>何枚でもOK（PCは貼り付けもできるよ）</small></label>
 <input id="file" type="file" accept="image/*" multiple hidden>
 <div id="status"></div>
+<div id="missing"></div>
 <div id="list"></div>
 <button id="add">＋ 手で追加</button>
 </section>
@@ -257,7 +259,17 @@ const copyBtn=(name,coord)=>coord?`<button class="copy" data-c="${esc([name,coor
 let sortKey='power';
 function setSort(k){sortKey=k;document.querySelectorAll('[data-s]').forEach(b=>b.className=b.dataset.s===k?'on':'');renderCards()}
 document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>setSort(b.dataset.s));
+// 勢力番号→勢力名（A01〜W23、Y24、Z25、26からはまたAから）
+const mapName=n=>(n<=23?String.fromCharCode(64+n):n===24?'Y':n===25?'Z':String.fromCharCode(65+(n-26)%26))+String(n).padStart(2,'0');
+function renderMissing(){
+  const used=new Set((sheetRows||[]).map(r=>parseInt(String(r.map).slice(1),10)).filter(n=>n>0));
+  const list=[];
+  for(let n=1;n<Math.max(0,...used);n++)if(!used.has(n))list.push(mapName(n));
+  $('missing').innerHTML=list.length?`<div class="miss">${list.map(m=>`<button data-m="${m}">未登録 &lt;${m}&gt;</button>`).join('')}</div>`:'';
+}
+$('missing').onclick=e=>{const b=e.target.closest('[data-m]');if(b)openForm(null,{map:b.dataset.m})};
 function renderCards(){
+  renderMissing();
   const q=$('q').value.trim().toLowerCase();
   const list=rows().sort((a,b)=>val(b[sortKey])-val(a[sortKey])).map((d,i)=>({d,i}))
     .filter(({d})=>!q||`s${d.server} ${d.map} ${d.tag} ${d.topName||''}`.toLowerCase().includes(q));
