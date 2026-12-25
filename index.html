@@ -264,7 +264,7 @@ const mapName=n=>(n<=23?String.fromCharCode(64+n):n===24?'Y':n===25?'Z':String.f
 function renderMissing(){
   const used=new Set((sheetRows||[]).map(r=>parseInt(String(r.map).slice(1),10)).filter(n=>n>0));
   const list=[];
-  for(let n=1;n<Math.max(0,...used);n++)if(!used.has(n))list.push(mapName(n));
+  if(used.size)for(let n=1;n<=40;n++)if(!used.has(n))list.push(mapName(n));
   $('missing').innerHTML=list.length?`<div class="miss">${list.map(m=>`<button data-m="${m}">未登録 &lt;${m}&gt;</button>`).join('')}</div>`:'';
 }
 $('missing').onclick=e=>{const b=e.target.closest('[data-m]');if(b)openForm(null,{map:b.dataset.m})};
