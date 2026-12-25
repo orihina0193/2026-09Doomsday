@@ -148,7 +148,7 @@ async function send(o){
   let pass='';try{pass=localStorage.getItem('aikotoba')||''}catch(e){}
   if(!pass)pass=prompt('合言葉を入れてね')||'';
   if(!pass){toast('シートには保存していません');return}
-  const body={pass,server:o.server,map:o.map,tag:o.tag,power:o.power,coord:pos(o.server,o.x,o.y),
+  const body={pass,server:o.server,map:o.map,area:o.area,tag:o.tag,power:o.power,coord:pos(o.server,o.x,o.y),
     topPower:o.topPower,topName:o.topName,topCoord:pos(o.ts||o.server,o.tx,o.ty),date:(o.date||'').replace(/-/g,'/')};
   toast('シートに保存中…');
   try{
