@@ -34,7 +34,7 @@ input,select{width:100%;padding:10px;border-radius:8px;border:1px solid #475569;
 .pw{font-size:22px;font-weight:bold;color:#fbbf24;margin:6px 0}.pw small,.sub small{font-size:12px;color:#94a3b8;font-weight:normal;margin-right:6px}
 .sub{border-top:1px solid #334155;margin-top:8px;padding-top:8px}
 .copy{display:block;width:100%;text-align:left;margin-top:6px;background:#0f172a;border:1px solid #475569}
-.date{text-align:right;color:#94a3b8;font-size:12px;margin-top:8px}
+.card.can{cursor:pointer}.date{text-align:right;color:#94a3b8;font-size:12px;margin-top:8px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#059669;padding:8px 14px;border-radius:20px;display:none;max-width:90vw}
 </style>
 </head>
@@ -58,7 +58,6 @@ input,select{width:100%;padding:10px;border-radius:8px;border:1px solid #475569;
 <div id="toast"></div>
 </main>
 <div class="bar" id="bar">
-<button class="pri" id="copy">📋 シート用にコピー</button>
 <button id="clear">全部消す</button>
 </div>
 
@@ -105,10 +104,22 @@ function render(){
   <small>${d.power?'戦力 '+esc(d.power):'未登録'}${d.topName?' ／ '+esc(d.topName):''}</small></button></div>`).join('');
 }
 $('list').onclick=e=>{const b=e.target.closest('[data-i]');if(b)openForm(+b.dataset.i)};
-function openForm(i){
+// シートの行をフォームの形にする（空の項目は入れない）
+function sheetValues(server,map){
+  const r=(sheetRows||[]).find(r=>r.server===server&&r.map===map);
+  if(!r)return null;
+  const xy=c=>String(c||'').match(/S:\s*(\d+)\s*X:\s*(\d+)\s*Y:\s*(\d+)/i)||[];
+  const c=xy(r.coord),t=xy(r.topCoord);
+  const o={server:r.server,map:r.map,tag:r.tag,power:r.power,topPower:r.topPower,topName:r.topName,area:r.area,x:c[2],y:c[3],ts:t[1],tx:t[2],ty:t[3]};
+  return Object.fromEntries(Object.entries(o).filter(([,v])=>v));
+}
+function openForm(i,key){
   editing=i;const f=$('form');f.reset();
-  f.elements.date.value=$('got').value;
-  if(i!==null)for(const [k,v] of Object.entries(data[i]))if(f.elements[k])f.elements[k].value=v;
+  const local=i!==null?data[i]:key;
+  const sheet=local?sheetValues(local.server,local.map):null;
+  const v={...local,...sheet,date:$('got').value};
+  for(const [k,x] of Object.entries(v))if(f.elements[k])f.elements[k].value=x;
+  f.elements.server.readOnly=f.elements.map.readOnly=!!sheet;
   $('del').hidden=i===null;$('dlg').showModal();
 }
 // 「[TWS]名前 S:725 X:276 Y:482」を名前と座標に分ける
@@ -124,10 +135,27 @@ $('cancel').onclick=()=>$('dlg').close();
 $('del').onclick=()=>{if(confirm('この勢力を削除する？')){data.splice(editing,1);save();render();$('dlg').close()}};
 $('form').onsubmit=()=>{
   const o=Object.fromEntries(new FormData($('form')));
-  o.map=o.map.trim().toUpperCase();o.power=num(o.power);o.topPower=num(o.topPower);
-  if(editing===null)data.push(o);else data[editing]=o;
-  save();render();
+  o.map=o.map.trim().toUpperCase();o.server=o.server.trim();o.power=num(o.power);o.topPower=num(o.topPower);
+  if(typeof editing==='number')data[editing]=o;
+  else if(!sheetValues(o.server,o.map))data.push(o);
+  save();render();send(o);
 };
+function toast(msg){$('toast').textContent=msg;$('toast').style.display='block';clearTimeout(timer);timer=setTimeout(()=>$('toast').style.display='none',4000)}
+async function send(o){
+  if(!EDIT)return;
+  let pass='';try{pass=localStorage.getItem('aikotoba')||''}catch(e){}
+  if(!pass)pass=prompt('合言葉を入れてね')||'';
+  if(!pass){toast('シートには保存していません');return}
+  const body={pass,server:o.server,map:o.map,tag:o.tag,power:o.power,coord:pos(o.server,o.x,o.y),
+    topPower:o.topPower,topName:o.topName,topCoord:pos(o.ts||o.server,o.tx,o.ty),date:(o.date||'').replace(/-/g,'/')};
+  toast('シートに保存中…');
+  try{
+    const r=await (await fetch(API_URL,{method:'POST',body:JSON.stringify(body)})).json();
+    if(!r.ok){if(r.error==='合言葉が違います')try{localStorage.removeItem('aikotoba')}catch(e){}toast('⚠️ '+r.error+'（保存できませんでした）');return}
+    try{localStorage.setItem('aikotoba',pass)}catch(e){}
+    toast('✅ シートに保存しました');await load();
+  }catch(e){toast('⚠️ 保存できたか確認できません。一覧を開き直してね')}
+}
 
 // ---- 読み取り ----
 async function prepare(file){
@@ -204,20 +232,13 @@ async function read(files){
 $('file').onchange=e=>{read([...e.target.files]);e.target.value=''};
 document.addEventListener('paste',e=>read([...e.clipboardData.files].filter(f=>f.type.startsWith('image/'))));
 
-// ---- コピー（シートの A〜I 列の順） ----
 const pos=(s,x,y)=>x&&y?`S:${s} X:${x} Y:${y}`:'';
-const cell=v=>{v=String(v??'').replace(/[\t\r\n]/g,' ');return /^[=+\-@"]/.test(v)?"'"+v:v};
-function tsv(){return data.map(d=>[d.server,d.tag,d.power,pos(d.server,d.x,d.y),d.topPower,d.topName,pos(d.ts||d.server,d.tx,d.ty),d.map,d.area,d.date].map(cell).join('\t')).join('\n')}
-$('copy').onclick=async()=>{
-  if(!data.length)return;
-  try{await navigator.clipboard.writeText(tsv());$('status').textContent=`${data.length}件コピーしたよ。シートの空いている行に貼ってね（データがある行に貼ると上書きされるよ）`}
-  catch(e){$('status').textContent='コピーできませんでした'}
-  scrollTo(0,0);
-};
 $('clear').onclick=()=>{if(confirm('登録した内容を全部消す？（元に戻せないよ）')){data=[];save();render();$('status').textContent=''}};
 // ---- 一覧 ----
 // 一覧に表示するシート（2026/12）の公開CSV。登録タブは、URLの最後に ?edit を付けると出る
 const SHEET_CSV_URL='https://docs.google.com/spreadsheets/d/e/2PACX-1vRnJkX_QsjmxeZMsepepY1VR7eB9eSwaPhnA35iN6rwFxyqDebC_k-ABZZB8VxKM4J9mQGty7phZdEu/pub?gid=948861797&single=true&output=csv';
+const API_URL='https://script.google.com/macros/s/AKfycbyxypOExSvRn8IHXr6m9eCpl2_4wCFiMdelyMkiWILSDacRVvIPwcd8_tvu8BXL5jjZaw/exec';
+const EDIT=new URLSearchParams(location.search).has('edit');
 let sheetRows=SHEET_CSV_URL?[]:null,emptyMsg=SHEET_CSV_URL?'読み込み中…':'まだデータがありません。「登録」から追加してね';
 function parseCSV(t){const rows=[];let r=[],v='',q=false;
   for(let i=0;i<t.length;i++){const c=t[i];
@@ -240,7 +261,7 @@ function renderCards(){
   const q=$('q').value.trim().toLowerCase();
   const list=rows().sort((a,b)=>val(b[sortKey])-val(a[sortKey])).map((d,i)=>({d,i}))
     .filter(({d})=>!q||`s${d.server} ${d.map} ${d.tag} ${d.topName||''}`.toLowerCase().includes(q));
-  $('cards').innerHTML=list.map(({d,i})=>`<div class="card">
+  $('cards').innerHTML=list.map(({d,i})=>`<div class="card${EDIT?' can':''}" data-k="${esc(d.server+'|'+d.map)}">
   <div class="head"><span class="rk">${d[sortKey]?['🥇','🥈','🥉'][i]||i+1:'-'}</span><b>&lt;${esc(d.map)}&gt;</b><span class="tag">[${esc(d.tag||'?')}]</span><span class="srv">S${esc(d.server)}${d.area?' ・ '+esc(d.area):''}</span></div>
   <div class="pw"><small>同盟戦力</small>${esc(d.power||'-')}</div>${copyBtn(d.tag,d.coord)}
   ${d.topName||d.topPower||d.topCoord?`<div class="sub"><div><small>👑 最高戦力者</small><b>${esc(d.topName||'-')}</b></div><div><small>戦力</small>${esc(d.topPower||'-')}</div>${copyBtn(d.topName,d.topCoord)}</div>`:''}
@@ -250,7 +271,12 @@ $('q').oninput=renderCards;
 setSort('power');
 let timer;
 $('cards').onclick=async e=>{
-  const b=e.target.closest('[data-c]');if(!b)return;
+  const b=e.target.closest('[data-c]');
+  if(!b){
+    const c=EDIT&&e.target.closest('[data-k]');
+    if(c){const [server,map]=c.dataset.k.split('|');openForm(null,{server,map})}
+    return;
+  }
   try{await navigator.clipboard.writeText(b.dataset.c);$('toast').textContent='コピー：'+b.dataset.c}catch(err){$('toast').textContent='コピーできませんでした'}
   $('toast').style.display='block';clearTimeout(timer);timer=setTimeout(()=>$('toast').style.display='none',2000);
 };
@@ -263,13 +289,21 @@ function tab(t){
 $('tabView').onclick=()=>tab('view');$('tabEdit').onclick=()=>tab('edit');
 const now=new Date();$('got').value=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
 render();tab('view');
-if(SHEET_CSV_URL&&!new URLSearchParams(location.search).has('edit'))$('tabView').parentNode.hidden=true;
-if(SHEET_CSV_URL)fetch(SHEET_CSV_URL,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{
-  sheetRows=parseCSV(t).slice(1).filter(c=>c[0]||c[1]).map(c=>{const [server,tag,power,coord,topPower,topName,topCoord,map,area,date]=c;return{server,tag,power,coord,topPower,topName,topCoord,map,area,date}});
-  // 取得日（J列）が空の行は、上の行と同じ日にする
-  let last='';for(const r of sheetRows)last=r.date=r.date||last;
+if(!EDIT)$('tabView').parentNode.hidden=true;
+const toRow=c=>{const [server,tag,power,coord,topPower,topName,topCoord,map,area,date]=c;return{server,tag,power,coord,topPower,topName,topCoord,map,area,date}};
+async function load(){
+  let table;
+  try{ // シートから直接読む（すぐ反映される）
+    const r=await (await fetch(API_URL,{cache:'no-store'})).json();
+    if(!r.ok)throw 0;table=r.rows;
+  }catch(e){ // だめなら公開CSVから
+    try{const r=await fetch(SHEET_CSV_URL,{cache:'no-store'});if(!r.ok)throw 0;table=parseCSV(await r.text())}
+    catch(e2){emptyMsg='シートを読み込めませんでした。少し待って開き直してね';renderCards();return}
+  }
+  sheetRows=table.slice(1).filter(c=>c[0]||c[1]).map(toRow);
   emptyMsg='シートにデータがありません';renderCards();
-}).catch(()=>{emptyMsg='シートを読み込めませんでした。少し待って開き直してね';renderCards()});
+}
+load();
 </script>
 </body>
 </html>
